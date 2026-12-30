@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
@@ -178,6 +179,21 @@ object AboutScreen : Screen {
                         text = "v$versionName $buildType",
                         style = MaterialTheme.typography.bodyMedium,
                         color = cs.onPrimaryContainer.copy(alpha = 0.85f),
+                      )
+                      Spacer(Modifier.height(4.dp))
+                      Text(
+                        text = stringResource(R.string.about_fork_of_rex_player),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onPrimaryContainer.copy(alpha = 0.85f),
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable {
+                          context.startActivity(
+                            Intent(
+                              Intent.ACTION_VIEW,
+                              context.getString(R.string.upstream_repo_url).toUri(),
+                            ),
+                          )
+                        },
                       )
                     }
                   }

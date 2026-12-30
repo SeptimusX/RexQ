@@ -1187,7 +1187,9 @@
     <string name="volume_slider_absolute_value" translatable="false">%d</string>
     <string name="value_percentage_int" translatable="false">%d%%</string>
 
-    <string name="github_repo_url" translatable="false">https://github.com/mpvRex/REX-Player</string>
+    <string name="github_repo_url" translatable="false">https://github.com/SeptimusX/RexQ</string>
+    <string name="upstream_repo_url" translatable="false">https://github.com/mpvRex/REX-Player</string>
+    <string name="about_fork_of_rex_player">A fork of REX Player by mpvRex</string>
     <!-- Setting that swaps the sides of the volume and brightness vertical gesture sliders. -->
     <string name="swap_the_volume_and_brightness_slider">Swap volume and brightness slider</string>
     <!-- Setting that disables or shortens player control animations to reduce motion. -->

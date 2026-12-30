@@ -82,8 +82,6 @@ import xyz.mpv.rex.utils.media.M3UParseResult
 import xyz.mpv.rex.domain.thumbnail.ThumbnailRepository
 import xyz.mpv.rex.domain.thumbnail.isMostlySolidThumbnail
 import xyz.mpv.rex.domain.media.model.Video
-import xyz.mpv.rex.domain.ytdl.model.ResolvedStream
-import xyz.mpv.rex.domain.ytdl.model.VideoQuality
 import xyz.mpv.rex.utils.media.MediaFormatter
 import xyz.mpv.rex.utils.storage.FileTypeUtils
 import xyz.mpv.rex.utils.storage.FileFilterUtils
@@ -262,20 +260,6 @@ class PlayerActivity :
           setOrientation()
         }
         player.applyAnime4KShaders()
-
-        if (property == "video-params/h" && value > 0) {
-          val qualities = viewModel.availableVideoQualities.value
-          if (qualities.isNotEmpty()) {
-            val current = viewModel.currentVideoQuality.value
-            if (current == null || current.height != value.toInt()) {
-              val matched = qualities.firstOrNull { !it.isAudioOnly && it.height == value.toInt() }
-              if (matched != null) {
-                Log.d(TAG, "Matched current playing quality from video-params/h ($value) to ${matched.label}")
-                viewModel.currentVideoQuality.value = matched
-              }
-            }
-          }
-        }
       }
 
       override fun onVideoAspectChanged(aspect: Double) {
@@ -377,36 +361,30 @@ class PlayerActivity :
       override fun onStartFile() {
         isReady = false
         viewModel.onSkipSilenceStartFile()
-        webSubtitlesJob?.cancel()
-        webSubtitlesJob = null
 
-        if (!isQualitySwitching) {
-           if (
-              playerPreferences.showControlsOnPlay.get() ||
-              (!isAutoAdvancing &&
-                (isAutoplayNextTriggered || !playerPreferences.autoplayOnOpen.get()))
-           ) {
-              viewModel.showControls()
-           } else {
-              viewModel.hideControls()
-           }
-
-          playbackStateLoadJob?.cancel()
-          activePlaybackLoadState = pendingPlaybackLoadStates.poll()
-          if (activePlaybackLoadState != null && pendingPlaybackLoadGeneration == activePlaybackLoadState?.generation) {
-            pendingPlaybackLoadGeneration = null
-          } else if (activePlaybackLoadState == null && pendingPlaybackLoadGeneration == null) {
-            // An MPV-native playlist transition has no app-prepared state of its own.
-            playbackLoadGeneration.incrementAndGet()
-          }
-          val currentPath = runCatching { MPVLib.getPropertyString("path") }.getOrNull()
-          val isNetwork = currentPath?.let { path ->
-            HttpUtils.isNetworkStream(runCatching { Uri.parse(path) }.getOrNull())
-          } ?: false
-          viewModel.onFileStartLoading(isNetwork = isNetwork)
+        if (
+          playerPreferences.showControlsOnPlay.get() ||
+          (!isAutoAdvancing &&
+            (isAutoplayNextTriggered || !playerPreferences.autoplayOnOpen.get()))
+        ) {
+          viewModel.showControls()
         } else {
-          viewModel.onQualitySwitchLoading()
+          viewModel.hideControls()
         }
+
+        playbackStateLoadJob?.cancel()
+        activePlaybackLoadState = pendingPlaybackLoadStates.poll()
+        if (activePlaybackLoadState != null && pendingPlaybackLoadGeneration == activePlaybackLoadState?.generation) {
+          pendingPlaybackLoadGeneration = null
+        } else if (activePlaybackLoadState == null && pendingPlaybackLoadGeneration == null) {
+          // An MPV-native playlist transition has no app-prepared state of its own.
+          playbackLoadGeneration.incrementAndGet()
+        }
+        val currentPath = runCatching { MPVLib.getPropertyString("path") }.getOrNull()
+        val isNetwork = currentPath?.let { path ->
+          HttpUtils.isNetworkStream(runCatching { Uri.parse(path) }.getOrNull())
+        } ?: false
+        viewModel.onFileStartLoading(isNetwork = isNetwork)
       }
 
       override fun onFileLoaded() {
@@ -414,11 +392,7 @@ class PlayerActivity :
         lastFileLoadedTimeMs = SystemClock.elapsedRealtime()
         val wasAutoAdvancing = isAutoAdvancing
         isAutoAdvancing = false
-        val preparedState = if (isQualitySwitching) {
-          null
-        } else {
-          activePlaybackLoadState.also { activePlaybackLoadState = null }
-        }
+        val preparedState = activePlaybackLoadState.also { activePlaybackLoadState = null }
         if (preparedState != null && !isPlaybackLoadRequestCurrent(preparedState.generation)) {
           Log.d(TAG, "Ignoring stale FILE_LOADED restoration for generation ${preparedState.generation}")
           return
@@ -426,31 +400,6 @@ class PlayerActivity :
         handleFileLoaded(preparedState, wasAutoAdvancing)
         isReady = true
         notifySkipSilenceMediaReady()
-
-        val subs = pendingWebSubtitles
-        pendingWebSubtitles = null
-        if (!subs.isNullOrEmpty()) {
-          loadWebSubtitlesAsync(subs)
-        }
-
-        // Web (yt-dlp) streams carry no embedded chapter track — YouTube chapters come from the
-        // add-on's metadata (StreamExtractionResult.chapters). mpv's ytdl_hook does the same by
-        // writing "chapter-list" after load; a fresh loadfile resets it, so reapply on every load.
-        val webChapters = pendingWebChapters
-        pendingWebChapters = null
-        if (!webChapters.isNullOrEmpty()) {
-          applyWebChapters(webChapters)
-        }
-
-        val extraAudio = pendingRemoteAudio
-        pendingRemoteAudio = null
-        if (!extraAudio.isNullOrEmpty()) {
-          android.util.Log.i("YtdlIpc", "onFileLoaded: offering ${extraAudio.size} alternate audio track(s) (lazy)")
-          // Do NOT attach alternates here: attaching them eagerly opens a separate
-          // HTTP stream per language, which is what caused the bandwidth spike and
-          // the wrong-track selection. They are attached on demand instead.
-          viewModel.setAvailableAlternateAudio(extraAudio)
-        }
       }
 
       override fun onSeek() {
@@ -550,8 +499,6 @@ class PlayerActivity :
   private val headlessPlaybackController: HeadlessPlaybackController by inject()
   private val thumbnailRepository: ThumbnailRepository by inject()
   private val remoteClient: xyz.mpv.rex.jellyfin.remote.JellyfinRemoteClient by inject()
-  internal val ytDlClient: xyz.mpv.rex.domain.ytdl.YtDlClient by inject()
-  private val ytdlPreferences: xyz.mpv.rex.preferences.YtdlPreferences by inject()
   internal var jellyfinExternalInfo: xyz.mpv.rex.jellyfin.JellyfinExternalHelper.ExternalInfo? = null
   private val uriThumbnailCache = android.util.LruCache<String, android.graphics.Bitmap>(32)
 
@@ -631,13 +578,6 @@ class PlayerActivity :
   @Volatile private var pendingPlaybackLoadGeneration: Long? = null
   @Volatile private var activePlaybackLoadState: PlayerPlaybackStateController.PreparedPlaybackState? = null
   private val playbackLoadCommandLock = Any()
-  private var pendingWebSubtitles: Map<String, String>? = null
-  private var pendingRemoteAudio: List<xyz.mpv.rex.domain.ytdl.model.AudioTrack>? = null
-  private var pendingWebChapters: List<xyz.mpv.rex.domain.ytdl.model.StreamChapter>? = null
-  private var currentActiveWebSubtitles: Map<String, String>? = null
-  private var currentResolvedStream: ResolvedStream? = null
-  private var isQualitySwitching = false
-  private var webSubtitlesJob: kotlinx.coroutines.Job? = null
   internal var isOrientationRestored: Boolean
     get() = orientationController.isOrientationRestored
     set(value) {
@@ -884,7 +824,7 @@ class PlayerActivity :
     val isAlreadyPlayingCurrent = !hasPlayableMediaInIntent && !currentMpvPath.isNullOrBlank() && currentMpvPath != "null"
 
     if (hasPlayableMediaInIntent) {
-      val isNetwork = HttpUtils.isNetworkStream(runCatching { Uri.parse(playableUri) }.getOrNull()) || ytDlClient.requiresYtdl(playableUri)
+      val isNetwork = HttpUtils.isNetworkStream(runCatching { Uri.parse(playableUri) }.getOrNull())
       viewModel.onFileStartLoading(isNetwork = isNetwork)
       // Local files never touch the proxy: starting it binds a socket gated by the
       // INTERNET permission and must not break playback when that permission is revoked.
@@ -1120,11 +1060,6 @@ class PlayerActivity :
 
   internal fun playDirectMedia(playableUri: String, generation: Long) {
     isReady = false
-    currentResolvedStream = null
-    currentActiveWebSubtitles = null
-    pendingWebChapters = null
-    pendingWebSubtitles = null
-    viewModel.clearVideoQualities()
     lifecycleScope.launch {
       loadMediaWithPlaybackState(playableUri, generation)
     }
@@ -1135,306 +1070,9 @@ class PlayerActivity :
     generation: Long = beginPlaybackLoadRequest(),
     sourceUri: Uri? = null,
   ) {
-    val isNetwork = HttpUtils.isNetworkStream(runCatching { Uri.parse(playableUri) }.getOrNull()) || ytDlClient.requiresYtdl(playableUri)
+    val isNetwork = HttpUtils.isNetworkStream(runCatching { Uri.parse(playableUri) }.getOrNull())
     viewModel.onFileStartLoading(isNetwork = isNetwork)
-    if (sourceUri == null && xyz.mpv.rex.utils.media.YouTubeUtils.isYoutubePlaylistUrl(playableUri)) {
-      resolveAndPlayYoutubePlaylist(playableUri, generation)
-      return
-    }
-    if (ytDlClient.requiresYtdl(playableUri)) {
-      resolveWebStream(playableUri, generation, sourceUri)
-      return
-    }
-
-    val uri = runCatching { Uri.parse(playableUri) }.getOrNull()
-    val scheme = uri?.scheme?.lowercase()
-    val host = uri?.host?.lowercase().orEmpty()
-    val isRemoteHttp =
-      (scheme == "http" || scheme == "https") &&
-        host != "localhost" &&
-        host != "127.0.0.1" &&
-        !host.startsWith("192.168.") &&
-        !host.startsWith("10.")
-    val isDirectMedia = uri != null && HttpUtils.isDirectMediaUrl(uri)
-
-    // For unknown remote HTTP(S) URLs when addon is installed: probe Content-Type if auto-detection is enabled
-    if (isRemoteHttp && !isDirectMedia && ytDlClient.isAddonInstalled() && ytdlPreferences.autoDetectWebPages.get()) {
-      lifecycleScope.launch {
-        val isWebPage = HttpUtils.probeIsHtmlWebPage(playableUri)
-        if (!isPlaybackLoadRequestCurrent(generation)) return@launch
-        if (isWebPage) {
-          Log.d(TAG, "Auto-detected HTML web page for unknown URL: $playableUri. Resolving via yt-dlp.")
-          resolveWebStream(playableUri, generation, sourceUri)
-        } else {
-          Log.d(TAG, "Probed URL is direct media/stream: $playableUri. Playing directly via MPV.")
-          playDirectMedia(playableUri, generation)
-        }
-      }
-      return
-    }
-
     playDirectMedia(playableUri, generation)
-  }
-
-  private fun resolveAndPlayYoutubePlaylist(
-    playlistUrl: String,
-    generation: Long,
-  ) {
-    if (!ytDlClient.isAddonInstalled()) {
-      Log.w(TAG, "YouTube playlist URL requires REX Ytdlp, but addon is not installed: $playlistUrl")
-      android.widget.Toast.makeText(
-        this,
-        "REX Ytdlp required to play YouTube and web video links",
-        android.widget.Toast.LENGTH_LONG
-      ).show()
-      viewModel.onFileLoaded(0.0)
-      return
-    }
-
-    if (!isPlaybackLoadRequestCurrent(generation)) return
-    isReady = false
-    viewModel.onFileStartLoading(isNetwork = true)
-    runCatching { MPVLib.setPropertyString("idle", "yes") }
-
-    lifecycleScope.launch {
-      val extractionUrl = xyz.mpv.rex.utils.media.YouTubeUtils.canonicalPlaylistUrl(playlistUrl)
-      Log.d(TAG, "Extracting YouTube playlist for direct playback: $extractionUrl (from $playlistUrl)")
-      val baseOptions = ytdlPreferences.buildExtractionOptions()
-      val options = baseOptions.copy(
-        playlistLimit = xyz.mpv.rex.database.repository.PlaylistRepository.YT_IMPORT_ENTRY_LIMIT,
-        // Drop mobile UAs so YouTube serves the desktop layout that yt-dlp expects.
-        userAgent = baseOptions.userAgent?.takeUnless(xyz.mpv.rex.utils.media.YouTubeUtils::isMobileUserAgent),
-      )
-      val resolved = ytDlClient.extractPlaylist(extractionUrl, options)
-      if (!isPlaybackLoadRequestCurrent(generation)) return@launch
-
-      val requestedVideoId = xyz.mpv.rex.utils.media.YouTubeUtils.videoIdFromUrl(playlistUrl)
-      if (!resolved.isSuccess || resolved.entries.isEmpty()) {
-        val reason = resolved.errorMessage ?: "Failed to load YouTube playlist"
-        Log.w(TAG, "Direct YouTube playlist extraction failed: $reason")
-        if (requestedVideoId != null) {
-          android.widget.Toast.makeText(
-            this@PlayerActivity,
-            "Could not load playlist; playing video instead",
-            android.widget.Toast.LENGTH_SHORT,
-          ).show()
-          resolveWebStream(playlistUrl, generation, sourceUri = null)
-        } else {
-          android.widget.Toast.makeText(
-            this@PlayerActivity,
-            reason,
-            android.widget.Toast.LENGTH_LONG,
-          ).show()
-          viewModel.onFileLoaded(0.0)
-        }
-        return@launch
-      }
-
-      val startIndex = if (requestedVideoId != null) {
-        resolved.entries.indexOfFirst { entry ->
-          entry.id == requestedVideoId ||
-            xyz.mpv.rex.utils.media.YouTubeUtils.videoIdFromUrl(entry.url) == requestedVideoId
-        }.takeIf { it >= 0 } ?: 0
-      } else {
-        0
-      }
-
-      val entryUris = resolved.entries.map { Uri.parse(it.url) }
-      val entryTitles = resolved.entries.map { it.title }
-      val entryDurations = resolved.entries.map { (it.durationSeconds.takeIf { s -> s > 0 } ?: 0).toLong() * 1000L }
-
-      viewModel.playlistManager.setPlaylist(
-        items = entryUris,
-        index = startIndex,
-        id = null,
-        totalCount = entryUris.size,
-        isM3u = false,
-        titles = entryTitles,
-        durations = entryDurations,
-      )
-      updateMiniPlayerPlaylistState()
-      viewModel.refreshPlaylistItems()
-
-      val startEntry = resolved.entries[startIndex]
-      val startUri = entryUris[startIndex]
-      fileName = startEntry.title
-      viewModel.setMediaTitle(fileName)
-      Log.d(TAG, "Playing YouTube playlist (${entryUris.size} items) starting at #$startIndex: ${startEntry.title}")
-      resolveWebStream(startEntry.url, generation, sourceUri = startUri)
-    }
-  }
-
-  private fun resolveWebStream(
-    playableUri: String,
-    generation: Long,
-    sourceUri: Uri? = null,
-  ) {
-    if (!ytDlClient.isAddonInstalled()) {
-      Log.w(TAG, "Web stream URL requires REX Ytdlp, but addon is not installed: $playableUri")
-      android.widget.Toast.makeText(
-        this,
-        "REX Ytdlp required to play YouTube and web video links",
-        android.widget.Toast.LENGTH_LONG
-      ).show()
-      viewModel.onFileLoaded(0.0)
-      return
-    }
-
-    if (!isPlaybackLoadRequestCurrent(generation)) return
-    isReady = false
-    viewModel.onFileStartLoading(isNetwork = true)
-    runCatching { MPVLib.setPropertyString("idle", "yes") }
-
-    lifecycleScope.launch {
-      Log.d(TAG, "Resolving web stream URL via REX Ytdlp: $playableUri")
-      val resolved = ytDlClient.resolveStream(playableUri, ytdlPreferences.buildExtractionOptions())
-      if (!isPlaybackLoadRequestCurrent(generation)) return@launch
-      if (resolved.isSuccess && !resolved.videoUrl.isNullOrBlank()) {
-        Log.d(TAG, "Stream resolved successfully: ${resolved.title}, isDASH=${resolved.isDASH}")
-
-        // Set up headers using PlaybackHttpHeaders. mpv.conf headers are
-        // the base; extractor-supplied headers win over them, and the
-        // auto-detected Referer fallback only applies when neither the
-        // extractor nor mpv.conf provides a Referer.
-        val configuredHeaders = configuredHttpHeaders()
-        val extractorHeaders = if (PlaybackHttpHeaders.value(configuredHeaders, "Referer") != null) {
-          resolved.httpHeaders
-        } else {
-          PlaybackHttpHeaders.withFallbackHeaders(resolved.httpHeaders, playableUri)
-        }
-        val fullHeaders = PlaybackHttpHeaders.merge(configuredHeaders, extractorHeaders)
-        val userAgent = PlaybackHttpHeaders.userAgent(fullHeaders)
-        val mpvHeaderFields = PlaybackHttpHeaders.toMpvHeaderFields(fullHeaders)
-
-        if (!userAgent.isNullOrBlank()) {
-          runCatching { MPVLib.setPropertyString("user-agent", userAgent) }
-        }
-        if (mpvHeaderFields.isNotBlank()) {
-          Log.d(TAG, "Setting MPV http-header-fields: $mpvHeaderFields")
-          runCatching { MPVLib.setPropertyString("http-header-fields", mpvHeaderFields) }
-        } else {
-          runCatching { MPVLib.setPropertyString("http-header-fields", "") }
-        }
-
-        // Set custom title for OSD and MediaSession
-        val mediaTitle = resolved.title ?: fileName.ifBlank { "Web Stream" }
-        fileName = mediaTitle
-        mediaIdentifier = if (sourceUri != null) {
-          getMediaIdentifierFromUri(sourceUri, fileName)
-        } else {
-          getMediaIdentifier(intent, fileName)
-        }
-        playbackStateFilePath = playlistLoader.getPlaybackStateFilePathFromUri(sourceUri)
-        playbackStateUri = sourceUri?.takeIf { it.scheme == "content" }
-        viewModel.setMediaTitle(fileName)
-        viewModel.setMediaIdentifier(mediaIdentifier)
-        if (sourceUri == null) {
-          intent.putExtra("title", mediaTitle)
-        }
-        runCatching { MPVLib.setPropertyString("force-media-title", mediaTitle) }
-
-        // Construct playback stream URL: use MPV EDL for DASH multi-stream
-        val streamToPlay = if (resolved.isDASH && !resolved.audioUrl.isNullOrBlank()) {
-          val vBytes = resolved.videoUrl.toByteArray(Charsets.UTF_8).size
-          val aBytes = resolved.audioUrl.toByteArray(Charsets.UTF_8).size
-          "edl://!new_stream;!no_clip;!no_chapters;%$vBytes%${resolved.videoUrl};!new_stream;!no_clip;!no_chapters;%$aBytes%${resolved.audioUrl}"
-        } else {
-          resolved.videoUrl
-        }
-
-        currentResolvedStream = resolved
-        pendingWebChapters = resolved.chapters.takeIf { it.isNotEmpty() }
-        currentActiveWebSubtitles = resolved.subtitles.takeIf { it.isNotEmpty() }
-        pendingWebSubtitles = currentActiveWebSubtitles
-        val ytdlPref = ytdlPreferences.qualityPreference.get()
-        val matchedQuality = resolved.availableQualities.firstOrNull { it.videoUrl == resolved.videoUrl }
-          ?: resolved.availableQualities.firstOrNull { it.videoUrl?.substringBefore("?") == resolved.videoUrl?.substringBefore("?") }
-          ?: (if (ytdlPref == "audio_only") resolved.availableQualities.firstOrNull { it.isAudioOnly } else null)
-          ?: (if (ytdlPref.toIntOrNull() != null) resolved.availableQualities.firstOrNull { it.height == ytdlPref.toInt() } else null)
-          ?: resolved.availableQualities.firstOrNull()
-        viewModel.setAvailableVideoQualities(resolved.availableQualities, matchedQuality)
-
-        Log.d(TAG, "Starting playback of streamToPlay: $streamToPlay (isDASH=${resolved.isDASH})")
-
-        // Defer alternate-audio attach until mpv has loaded the primary file:
-        // audio-add on an idle/unloaded mpv is dropped, so we stash and drain in onFileLoaded().
-        android.util.Log.i("YtdlIpc", "attach point: resolved.audioTracks=${resolved.audioTracks.size}")
-        pendingRemoteAudio = resolved.audioTracks.takeIf { it.isNotEmpty() }
-
-        loadMediaWithPlaybackState(
-          streamToPlay,
-          generation,
-          if (resolved.isDASH) listOf("flatten-editions=yes") else emptyList(),
-        )
-      } else {
-        Log.w(TAG, "Failed to resolve stream via yt-dlp: ${resolved.errorMessage}. Attempting direct MPV playback as fallback.")
-        playDirectMedia(playableUri, generation)
-      }
-    }
-  }
-
-  internal fun switchVideoQuality(quality: VideoQuality?) {
-    val resolved = currentResolvedStream ?: return
-    val targetStreamUrl: String
-    val isDASH: Boolean
-
-    if (quality == null) {
-      // Revert to "Auto" (original resolved stream)
-      val defaultQuality = resolved.availableQualities.firstOrNull { it.videoUrl == resolved.videoUrl }
-      viewModel.currentVideoQuality.value = defaultQuality
-      val vUrl = resolved.videoUrl ?: return
-      val aUrl = resolved.audioUrl
-      isDASH = resolved.isDASH && !aUrl.isNullOrBlank()
-      targetStreamUrl = if (isDASH && !aUrl.isNullOrBlank()) {
-        val vBytes = vUrl.toByteArray(Charsets.UTF_8).size
-        val aBytes = aUrl.toByteArray(Charsets.UTF_8).size
-        "edl://!new_stream;!no_clip;!no_chapters;%$vBytes%$vUrl;!new_stream;!no_clip;!no_chapters;%$aBytes%$aUrl"
-      } else {
-        vUrl
-      }
-    } else {
-      viewModel.currentVideoQuality.value = quality
-      val vUrl = quality.videoUrl ?: return
-      val aUrl = quality.audioUrl
-      isDASH = quality.isDASH && !aUrl.isNullOrBlank()
-      targetStreamUrl = if (isDASH && !aUrl.isNullOrBlank()) {
-        val vBytes = vUrl.toByteArray(Charsets.UTF_8).size
-        val aBytes = aUrl.toByteArray(Charsets.UTF_8).size
-        "edl://!new_stream;!no_clip;!no_chapters;%$vBytes%$vUrl;!new_stream;!no_clip;!no_chapters;%$aBytes%$aUrl"
-      } else {
-        vUrl
-      }
-    }
-
-    val currentPos = runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull()
-      ?: ((viewModel.pos ?: 0).toDouble())
-    val isPaused = runCatching { MPVLib.getPropertyBoolean("pause") }.getOrNull() ?: false
-
-    isQualitySwitching = true
-    viewModel.onQualitySwitchStarted(currentPos)
-
-    // Preserve pending subtitles and chapters so they reload once the new stream is loaded.
-    // A fresh loadfile resets mpv's chapter-list, so the injected chapters must be reapplied.
-    pendingWebSubtitles = currentActiveWebSubtitles
-    pendingWebChapters = resolved.chapters.takeIf { it.isNotEmpty() }
-
-    val loadOptions = buildList {
-      add(if (isPaused) "pause=yes" else "pause=no")
-      if (currentPos > 0) add("start=$currentPos")
-      if (isDASH) add("flatten-editions=yes")
-    }.joinToString(",")
-
-    lifecycleScope.launch(Dispatchers.Default) {
-      Log.d(TAG, "Switching video quality to ${quality?.label ?: "Auto"} with options: $loadOptions")
-      MPVLib.command("loadfile", targetStreamUrl, "replace", "-1", loadOptions)
-    }
-
-    val displayLabel = quality?.label ?: getString(R.string.video_quality_auto)
-    android.widget.Toast.makeText(
-      this,
-      "${getString(R.string.video_quality)}: $displayLabel",
-      android.widget.Toast.LENGTH_SHORT
-    ).show()
   }
 
   @RequiresApi(Build.VERSION_CODES.P)
@@ -1590,9 +1228,6 @@ class PlayerActivity :
       // This prevents the main thread from blocking infinitely during activity destruction (ANR prevention)
       playbackStateController.waitForPendingSave(200)
 
-      webSubtitlesJob?.cancel()
-      webSubtitlesJob = null
-
       cleanupMPV()
       cleanupAudio()
       cleanupReceivers()
@@ -1607,7 +1242,6 @@ class PlayerActivity :
         }
       }
 
-      runCatching { ytDlClient.unbind() }
     }.onFailure { e ->
       Log.e(TAG, "Error during onDestroy", e)
     }
@@ -2311,13 +1945,6 @@ class PlayerActivity :
    * applies user preferences, and sets up metadata and media session.
    */
   private fun handleFileLoaded(preparedState: PlayerPlaybackStateController.PreparedPlaybackState? = null, wasAutoAdvancing: Boolean = false) {
-    if (isQualitySwitching) {
-      isQualitySwitching = false
-      val loadedDurationSec = MPVLib.getPropertyDouble("duration") ?: 0.0
-      viewModel.onFileLoaded(loadedDurationSec)
-      return
-    }
-
     // Extract fileName from intent only if not already set
     // This preserves fileName set in onNewIntent or onCreate
     if (fileName.isBlank()) {
@@ -2534,11 +2161,7 @@ class PlayerActivity :
       viewModel.setMediaTitle(fileName)
     }
 
-    val isWebStream = currentResolvedStream != null ||
-      ytDlClient.requiresYtdl(
-        viewModel.playlistManager.getCurrentUri()?.toString() ?: parsePathFromIntent(intent) ?: "",
-      )
-    if (subtitlesPreferences.autoloadMatchingSubtitles.get() && !isWebStream) {
+    if (subtitlesPreferences.autoloadMatchingSubtitles.get()) {
       lifecycleScope.launch {
         // For network files played via proxy (SMB/WebDAV/FTP), use the original network file path
         val networkFilePath = intent.getStringExtra("network_file_path")
@@ -2812,75 +2435,6 @@ class PlayerActivity :
     MPVLib.setPropertyInt("secondary-sub-pos", subtitlesPreferences.secondarySubPos.get())
 
     Log.d(TAG, "Applied subtitle preferences")
-  }
-
-  /**
-   * Publishes yt-dlp chapter markers (e.g. YouTube chapters) to mpv's `chapter-list` property.
-   *
-   * Web/DASH streams have no embedded chapter track, and the `edl://` multi-stream wrapper
-   * explicitly suppresses EDL-generated chapters (`!no_chapters`), so the list is injected
-   * after the file has loaded. This mirrors mpv's own ytdl_hook, which sets the same property
-   * from the extractor's `chapters` JSON. Must be called after load; a new `loadfile` resets it.
-   */
-  private fun applyWebChapters(chapters: List<xyz.mpv.rex.domain.ytdl.model.StreamChapter>) {
-    if (chapters.isEmpty()) return
-    try {
-      val nodes = chapters.map { chapter ->
-        MPVNode.MapNode(
-          mapOf(
-            "title" to MPVNode.StringNode(chapter.title),
-            "time" to MPVNode.DoubleNode(chapter.startTimeSeconds),
-          ),
-        )
-      }
-      MPVLib.setPropertyNode("chapter-list", MPVNode.ArrayNode(nodes.toTypedArray()))
-      Log.d(TAG, "Applied ${chapters.size} web chapter(s) to mpv")
-    } catch (e: Exception) {
-      Log.w(TAG, "Failed to apply web chapters: ${e.message}", e)
-    }
-  }
-
-  /**
-   * Asynchronously loads web subtitles extracted by yt-dlp on a background IO thread.
-   * Prioritizes preferred language and system locale, and paces requests to prevent
-   * blocking libmpv's command queue or overwhelming network resources.
-   */
-  private fun loadWebSubtitlesAsync(subs: Map<String, String>) {
-    webSubtitlesJob?.cancel()
-    webSubtitlesJob = lifecycleScope.launch(Dispatchers.IO) {
-      val preferredLanguages = subtitlesPreferences.preferredLanguages.get()
-        .split(",")
-        .map { it.trim().lowercase() }
-        .filter { it.isNotEmpty() }
-      val systemLang = Locale.getDefault().language.lowercase()
-
-      // Sort subtitles so preferred languages appear first
-      val sortedSubs = subs.entries.sortedByDescending { (lang, _) ->
-        val cleanLang = lang.lowercase()
-        when {
-          preferredLanguages.any { pref -> cleanLang == pref || cleanLang.startsWith("$pref-") || cleanLang.startsWith("${pref}_") } -> 2
-          cleanLang == systemLang || cleanLang.startsWith("$systemLang-") || cleanLang.startsWith("${systemLang}_") -> 1
-          else -> 0
-        }
-      }
-
-      for ((lang, subUrl) in sortedSubs) {
-        if (!isActive || !mpvInitialized || player.isExiting || isFinishing) break
-
-        val locale = runCatching { Locale.forLanguageTag(lang) }.getOrNull()
-        val friendlyTitle = locale?.getDisplayName(Locale.getDefault())
-          ?.takeIf { it.isNotBlank() && !it.equals(lang, ignoreCase = true) }
-          ?: locale?.displayLanguage?.takeIf { it.isNotBlank() }
-          ?: lang
-
-        runCatching {
-          MPVLib.command("sub-add", subUrl, "auto", friendlyTitle, lang)
-        }.onFailure { e ->
-          Log.w(TAG, "Failed to add web subtitle for $lang: ${e.message}")
-        }
-        delay(40)
-      }
-    }
   }
 
   /**

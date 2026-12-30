@@ -172,37 +172,9 @@ class SearchablePreferenceTest {
     }
 
     @Test
-    fun `searching yt-dlp finds extractor and network preferences`() {
+    fun `searching yt-dlp returns no removed add-on preferences`() {
         val results = SearchablePreferences.search("yt-dlp", stringResolver)
-        assertFalse(results.isEmpty())
-
-        val titles = results.map { it.title }
-        assertTrue("Expected yt-dlp in results", titles.contains("yt-dlp"))
-        assertTrue("Expected Resolution Preference in results", titles.contains("Resolution Preference"))
-        assertTrue("Expected Geo-Bypass in results", titles.contains("Geo-Bypass"))
-        assertTrue("Expected Prefer Nightly Channel in results", titles.contains("Prefer Nightly Channel"))
-    }
-
-    @Test
-    fun `searching resolution finds resolution preference`() {
-        val results = SearchablePreferences.search("Resolution", stringResolver)
-        assertFalse(results.isEmpty())
-
-        val first = results.first()
-        assertEquals("Resolution Preference", first.title)
-        assertEquals(YtdlSettingsScreen, first.screen)
-        assertEquals(2, first.targetIndex)
-    }
-
-    @Test
-    fun `searching proxy finds proxy preference`() {
-        val results = SearchablePreferences.search("proxy", stringResolver)
-        assertFalse(results.isEmpty())
-
-        val first = results.first()
-        assertEquals("Proxy", first.title)
-        assertEquals(YtdlSettingsScreen, first.screen)
-        assertEquals(6, first.targetIndex)
+        assertTrue(results.isEmpty())
     }
 
     @Test

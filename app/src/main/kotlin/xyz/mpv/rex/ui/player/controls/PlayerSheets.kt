@@ -31,7 +31,6 @@ import xyz.mpv.rex.ui.player.controls.components.sheets.PlaylistSheet
 import xyz.mpv.rex.ui.player.controls.components.sheets.SubtitlesSheet
 import xyz.mpv.rex.ui.player.controls.components.sheets.OnlineSubtitleSearchSheet
 import xyz.mpv.rex.ui.player.controls.components.sheets.ClipExportSheet
-import xyz.mpv.rex.ui.player.controls.components.sheets.VideoQualitySheet
 import xyz.mpv.rex.utils.media.MediaInfoParser
 import dev.vivvvek.seeker.Segment
 import kotlinx.collections.immutable.ImmutableList
@@ -57,8 +56,6 @@ fun PlayerSheets(
   audioTracks: ImmutableList<TrackNode>,
   onAddAudio: (Uri) -> Unit,
   onSelectAudio: (TrackNode) -> Unit,
-  alternateAudio: ImmutableList<xyz.mpv.rex.domain.ytdl.model.AudioTrack> = persistentListOf(),
-  onSelectAlternateAudio: (xyz.mpv.rex.domain.ytdl.model.AudioTrack) -> Unit = {},
   // chapters sheet
   chapter: Segment?,
   chapters: ImmutableList<Segment>,
@@ -310,8 +307,6 @@ fun PlayerSheets(
         onAddAudioTrack = { showFilePicker = true },
         onOpenDelayPanel = { onOpenPanel(Panels.AudioDelay) },
         onDismissRequest,
-        alternateTracks = alternateAudio,
-        onSelectAlternate = onSelectAlternateAudio,
         onAudioChannelsChange = viewModel::setAudioChannels,
         skipSilenceEnabled = skipSilenceEnabled,
         onSkipSilenceEnabledChange = viewModel::setSkipSilenceEnabled,
@@ -570,20 +565,6 @@ fun PlayerSheets(
       )
     }
 
-    Sheets.VideoQuality -> {
-      val availableQualities by viewModel.availableVideoQualities.composeCollectAsState()
-      val currentQuality by viewModel.currentVideoQuality.composeCollectAsState()
-      val context = androidx.compose.ui.platform.LocalContext.current
-      val activity = context as? xyz.mpv.rex.ui.player.PlayerActivity
-
-      VideoQualitySheet(
-        qualities = availableQualities,
-        currentQuality = currentQuality,
-        onSelectQuality = { quality ->
-          activity?.switchVideoQuality(quality)
-        },
-        onDismissRequest = onDismissRequest,
-      )
-    }
+    Sheets.VideoQuality -> Unit
   }
 }

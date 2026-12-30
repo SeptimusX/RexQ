@@ -60,7 +60,6 @@ object PlayerLayoutOps {
   fun defaultPortraitTopRightRegion(): RegionLayout =
     RegionLayout(
       listOf(
-        LayoutNode.Button(button = PlayerButton.VIDEO_QUALITY),
         LayoutNode.Group(buttons = listOf(PlayerButton.DECODER, PlayerButton.MORE_OPTIONS)),
       ),
     )

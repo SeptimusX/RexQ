@@ -52,8 +52,7 @@ fun PlayerButtonContext.rememberButtonVisibility(isPortrait: Boolean): (PlayerBu
     } else {
       false
     }
-  val hasVideoQualities = viewModel.availableVideoQualities.collectAsState().value.size > 1
-  return remember(hasPlaylist, hasActiveStop, hasVideoQualities, isPortrait) {
+  return remember(hasPlaylist, hasActiveStop, isPortrait) {
     { button: PlayerButton ->
       when (button) {
         PlayerButton.NONE -> false
@@ -61,7 +60,7 @@ fun PlayerButtonContext.rememberButtonVisibility(isPortrait: Boolean): (PlayerBu
         PlayerButton.PLAYLIST,
         -> hasPlaylist
         PlayerButton.CURRENT_CHAPTER -> !isPortrait && hasActiveStop
-        PlayerButton.VIDEO_QUALITY -> hasVideoQualities
+        PlayerButton.VIDEO_QUALITY -> false
         else -> true
       }
     }

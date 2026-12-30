@@ -1,4 +1,19 @@
-# REX Player
+# RexQ
+
+RexQ is an arm64-v8a Android build based on [REX Player](https://github.com/mpvRex/REX-Player) 6.1.0 (Apache-2.0).
+
+Changes in this build:
+- Application ID: `com.septimusx.rexq`
+- Display name: `RexQ`
+- Added an independent **Subtitle area: On screen / On video** setting, decoupled from **Scale by window**
+- Removed the built-in update checker and the REX Ytdlp companion add-on integration
+- Ships only the `arm64-v8a` native libraries
+
+The original project documentation follows below.
+
+---
+
+## REX Player (upstream)
 
 <p align="center">
   <img src="app/src/main/ic_launcher-playstore.png" width="128" height="128" />

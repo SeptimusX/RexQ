@@ -46,18 +46,22 @@ class SubtitlesPreferences(
    * Where subtitles may be drawn. Kept separate from [scaleByWindow] so text can still scale
    * with the window while being confined to the video picture.
    *
-   * Older versions coupled `sub_scale_by_window` and `sub-use-margins`. Users without the new
-   * key are migrated once: an explicit old `sub_scale_by_window` maps to the equivalent area,
-   * and an existing install without that key keeps the previous default (screen margins).
-   * A clean install keeps the new default, `Video`.
+   * Older versions coupled `sub_scale_by_window` and `sub-use-margins`. A separate migration
+   * marker makes this one-time: an explicit old `sub_scale_by_window` maps to the equivalent
+   * area, and an existing install without that key keeps the previous default (screen margins).
+   * A clean install keeps the new default, `Video`. Because the marker is never deleted by the
+   * in-player reset button, resetting the area to its default does not re-run the migration.
    */
-  val subtitleArea = preferenceStore.getEnum("sub_area", SubtitleArea.Video).also { area ->
+  val subtitleArea = preferenceStore.getEnum(SUB_AREA_KEY, SubtitleArea.Video).also { area ->
     val all = preferenceStore.getAll()
-    if (!all.containsKey(SUB_AREA_KEY)) {
-      resolveSubtitleAreaMigration(
-        legacyScaleByWindow = all[LEGACY_SCALE_BY_WINDOW_KEY],
-        hasExistingPreferences = all.isNotEmpty(),
-      )?.let(area::set)
+    if (!all.containsKey(SUB_AREA_MIGRATED_KEY)) {
+      if (!all.containsKey(SUB_AREA_KEY)) {
+        resolveSubtitleAreaMigration(
+          legacyScaleByWindow = all[LEGACY_SCALE_BY_WINDOW_KEY],
+          hasExistingPreferences = (all.keys - SUB_AREA_MIGRATED_KEY).isNotEmpty(),
+        )?.let(area::set)
+      }
+      preferenceStore.getBoolean(SUB_AREA_MIGRATED_KEY, false).set(true)
     }
   }
 
@@ -84,6 +88,7 @@ class SubtitlesPreferences(
 }
 
 private const val SUB_AREA_KEY = "sub_area"
+private const val SUB_AREA_MIGRATED_KEY = "sub_area_migrated"
 private const val LEGACY_SCALE_BY_WINDOW_KEY = "sub_scale_by_window"
 
 /**

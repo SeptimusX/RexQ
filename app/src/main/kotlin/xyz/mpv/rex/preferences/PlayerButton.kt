@@ -85,7 +85,8 @@ val allPlayerButtons =
       it != PlayerButton.VIDEO_TITLE &&
       it != PlayerButton.MEDIA_PREVIOUS &&
       it != PlayerButton.MEDIA_PLAY_PAUSE &&
-      it != PlayerButton.MEDIA_NEXT
+      it != PlayerButton.MEDIA_NEXT &&
+      it != PlayerButton.VIDEO_QUALITY
   }
 
 /**

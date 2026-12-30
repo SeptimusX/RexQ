@@ -124,7 +124,7 @@ class PlayerLayoutOpsTest {
       layout[LayoutRegion.PORTRAIT_CENTER].allButtons(),
     )
     assertEquals(
-      listOf(PlayerButton.VIDEO_QUALITY, PlayerButton.DECODER, PlayerButton.MORE_OPTIONS),
+      listOf(PlayerButton.DECODER, PlayerButton.MORE_OPTIONS),
       layout[LayoutRegion.PORTRAIT_TOP_RIGHT].allButtons(),
     )
   }

@@ -758,8 +758,6 @@ val DatabaseModule =
     single {
       PlaylistRepository(
         playlistDao = get<MpvExDatabase>().playlistDao(),
-        ytDlClient = get(),
-        ytdlPreferences = get(),
         appContext = androidContext(),
       )
     }

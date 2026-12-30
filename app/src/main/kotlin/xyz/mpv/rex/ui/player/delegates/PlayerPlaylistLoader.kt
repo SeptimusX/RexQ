@@ -236,7 +236,7 @@ class PlayerPlaylistLoader(
     val cachedDurationMs = activity.viewModel.playlistManager.getDurationAt(index)
     val fastDurationMs = if (cachedDurationMs > 0L) cachedDurationMs else getFastDurationMsForUri(uri)
     val fastDurationSec = if (fastDurationMs > 0L) fastDurationMs / 1000f else null
-    val isNetwork = HttpUtils.isNetworkStream(uri) || activity.ytDlClient.requiresYtdl(playableUri)
+    val isNetwork = HttpUtils.isNetworkStream(uri)
     activity.viewModel.prepareForFileLoad(fastDurationSec, isNetwork = isNetwork)
     val loadedTitle = activity.fileName
 
@@ -303,9 +303,7 @@ class PlayerPlaylistLoader(
       activity.safeSetPropertyString("vid", "no")
     }
     runCatching { MPVLib.setPropertyBoolean("pause", true) }
-    // Route through loadMediaOrResolveWebStream so web/YouTube playlist items
-    // (next/previous/jump) resolve via REX Ytdlp just like the initial launch,
-    // while local/direct items clear stale web-stream state and load directly.
+    // Route playlist transitions through the same loader as the initial launch.
     activity.loadMediaOrResolveWebStream(
       playableUri = playableUri,
       generation = loadGeneration,

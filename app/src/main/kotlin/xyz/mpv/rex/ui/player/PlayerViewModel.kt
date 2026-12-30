@@ -59,7 +59,6 @@ import org.koin.core.component.inject
 import java.io.File
 import xyz.mpv.rex.utils.storage.FileTypeUtils
 import androidx.documentfile.provider.DocumentFile
-import xyz.mpv.rex.domain.ytdl.model.VideoQuality
 import xyz.mpv.rex.preferences.AdvancedPreferences
 import xyz.mpv.rex.ui.browser.miniplayer.MiniPlayerStateManager
 import kotlin.properties.ReadOnlyProperty
@@ -335,97 +334,6 @@ class PlayerViewModel(
         }
         .toList()
     }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-
-  /**
-   * Alternate audio languages advertised by the yt-dlp add-on that are NOT yet
-   * attached to mpv. They are attached on demand (see [selectAlternateAudio]) so
-   * no alternate stream is buffered until the user actually wants it.
-   */
-  private val _availableAlternateAudio = MutableStateFlow<List<xyz.mpv.rex.domain.ytdl.model.AudioTrack>>(emptyList())
-  val availableAlternateAudio: StateFlow<List<xyz.mpv.rex.domain.ytdl.model.AudioTrack>> =
-    _availableAlternateAudio.asStateFlow()
-
-  /** Publishes the alternate audio list resolved for the current web stream. */
-  fun setAvailableAlternateAudio(tracks: List<xyz.mpv.rex.domain.ytdl.model.AudioTrack>) {
-    _availableAlternateAudio.value = tracks
-  }
-
-  private var alternateAudioSwitchJob: Job? = null
-  private var shouldResumeAfterAudioSwitch: Boolean = false
-
-  /** Attaches and selects an alternate audio language chosen by the user. */
-  fun selectAlternateAudio(track: xyz.mpv.rex.domain.ytdl.model.AudioTrack) {
-    _availableAlternateAudio.value = _availableAlternateAudio.value.filterNot { it.url == track.url }
-    runRemoteAudioSwitch {
-      runCatching {
-        _trackManager.attachRemoteAudio(track.url, track.label, select = true, lang = track.lang)
-      }.onFailure { e ->
-        Log.e(TAG, "Error adding remote audio (${track.label ?: track.url})", e)
-      }.getOrDefault(false)
-    }
-  }
-
-  /**
-   * Pauses playback, displays the loading indicator, performs [switchAction] (attaching or
-   * selecting a remote audio track), resyncs to the current timestamp, and waits for mpv
-   * seeking/buffering to settle before resuming if playback was previously running.
-   */
-  private fun runRemoteAudioSwitch(switchAction: suspend () -> Boolean) {
-    val previousJob = alternateAudioSwitchJob
-    val wasPlaying = if (previousJob?.isActive == true) {
-      shouldResumeAfterAudioSwitch
-    } else {
-      runCatching { MPVLib.getPropertyBoolean("pause") == false }.getOrDefault(false)
-    }
-    shouldResumeAfterAudioSwitch = wasPlaying
-    previousJob?.cancel()
-
-    var currentJob: Job? = null
-    currentJob = viewModelScope.launch(Dispatchers.IO) {
-      try {
-        _isLoadingUrl.value = true
-        if (wasPlaying) {
-          runCatching { MPVLib.setPropertyBoolean("pause", true) }
-        }
-
-        val shouldResync = switchAction()
-        if (!isActive) return@launch
-
-        if (shouldResync) {
-          // Align the remote audio stream to the current playback position.
-          val timePos = runCatching { MPVLib.getPropertyDouble("time-pos") }.getOrNull()
-          if (timePos != null && timePos > 0.0) {
-            runCatching { MPVLib.command("seek", timePos.toString(), "absolute+keyframes") }
-          } else {
-            runCatching { MPVLib.command("seek", "0", "relative+keyframes") }
-          }
-
-          // Give mpv a moment to open/refill the stream and enter seeking/buffering state,
-          // then wait until buffering finishes (with a safety timeout).
-          delay(250)
-          val deadlineMs = System.currentTimeMillis() + 8_000L
-          while (isActive && System.currentTimeMillis() < deadlineMs) {
-            val isSeeking = runCatching { MPVLib.getPropertyBoolean("seeking") == true }.getOrDefault(false)
-            val isPausedForCache = runCatching { MPVLib.getPropertyBoolean("paused-for-cache") == true }.getOrDefault(false)
-            if (!isSeeking && !isPausedForCache) {
-              break
-            }
-            delay(60)
-          }
-        }
-      } finally {
-        if (alternateAudioSwitchJob === currentJob) {
-          _isLoadingUrl.value = false
-          val resume = shouldResumeAfterAudioSwitch
-          shouldResumeAfterAudioSwitch = false
-          if (resume) {
-            runCatching { MPVLib.setPropertyBoolean("pause", false) }
-          }
-        }
-      }
-    }
-    alternateAudioSwitchJob = currentJob
-  }
 
   val chapters: StateFlow<List<dev.vivvvek.seeker.Segment>> =
     observeChapters(json)
@@ -704,23 +612,6 @@ class PlayerViewModel(
   )
 
   val subtitleGapTrackStatus: StateFlow<SubtitleTrackStatus> = skipSilenceManager.subtitleTrackStatus
-
-  // Web stream video qualities
-  val availableVideoQualities = MutableStateFlow<List<VideoQuality>>(emptyList())
-  val currentVideoQuality = MutableStateFlow<VideoQuality?>(null)
-
-  fun setAvailableVideoQualities(
-    qualities: List<VideoQuality>,
-    current: VideoQuality? = null,
-  ) {
-    availableVideoQualities.value = qualities
-    currentVideoQuality.value = current
-  }
-
-  fun clearVideoQualities() {
-    availableVideoQualities.value = emptyList()
-    currentVideoQuality.value = null
-  }
 
   // Seek state delegates
   val seekText: StateFlow<String?> get() = _gestureManager.seekText
@@ -1438,7 +1329,6 @@ class PlayerViewModel(
 
   fun resetExternalAudioTracks() {
     _trackManager.resetExternalAudioTracks()
-    _availableAlternateAudio.value = emptyList()
   }
 
   fun prepareForFileLoad(initialDurationSec: Float? = null, isNetwork: Boolean = false) {
@@ -1477,21 +1367,6 @@ class PlayerViewModel(
         _preciseDuration.value = 0f
       }
     }
-  }
-
-  fun onQualitySwitchStarted(targetPosition: Double) {
-    _isLoadingFile.value = true
-    _isLoadingUrl.value = true
-    _isNetworkStream.value = true
-    if (targetPosition > 0) {
-      _precisePosition.value = targetPosition.toFloat()
-    }
-  }
-
-  fun onQualitySwitchLoading() {
-    _isLoadingFile.value = true
-    _isLoadingUrl.value = true
-    _isNetworkStream.value = true
   }
 
   fun onFileLoaded(durationSec: Double) {
@@ -1586,18 +1461,7 @@ class PlayerViewModel(
   fun isSubtitleSelected(id: Int): Boolean = _trackManager.isSubtitleSelected(id)
 
   fun selectAudioTrack(id: Int, title: String?, lang: String?) {
-    val currentAid = runCatching { MPVLib.getPropertyInt("aid") ?: 0 }.getOrDefault(0)
-    if (isNetworkStream.value && currentAid != id) {
-      runRemoteAudioSwitch {
-        runCatching {
-          MPVLib.setPropertyInt("aid", id)
-          TrackSelector.rememberAudioTrack(title, lang)
-        }
-        true
-      }
-    } else {
-      _trackManager.selectAudioTrack(id, title, lang)
-    }
+    _trackManager.selectAudioTrack(id, title, lang)
   }
 
   private fun getFileNameFromUri(uri: Uri): String? =

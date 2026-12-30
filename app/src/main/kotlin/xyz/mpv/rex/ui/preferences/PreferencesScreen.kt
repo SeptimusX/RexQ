@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
-import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -259,14 +258,6 @@ object PreferencesScreen : Screen {
                   description = { Text("External player sync") },
                   showChevron = true,
                   onClick = { backstack.add(xyz.mpv.rex.jellyfin.ui.JellyfinSettingsScreen) }
-                ),
-                RexSettingsItem(
-                  icon = Icons.Outlined.CloudDownload,
-                  palette = SettingsPalettes.Amber,
-                  title = { Text("yt-dlp") },
-                  description = { Text("Manage REX Ytdlp & extractor preferences") },
-                  showChevron = true,
-                  onClick = { backstack.add(YtdlSettingsScreen) }
                 )
               )
             )

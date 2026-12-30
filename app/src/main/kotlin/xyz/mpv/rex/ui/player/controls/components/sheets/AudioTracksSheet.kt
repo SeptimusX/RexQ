@@ -51,8 +51,6 @@ fun AudioTracksSheet(
   onOpenDelayPanel: () -> Unit,
   onDismissRequest: () -> Unit,
   modifier: Modifier = Modifier,
-  alternateTracks: ImmutableList<xyz.mpv.rex.domain.ytdl.model.AudioTrack> = persistentListOf(),
-  onSelectAlternate: (xyz.mpv.rex.domain.ytdl.model.AudioTrack) -> Unit = {},
   onAudioChannelsChange: (AudioChannels) -> Unit = {},
   skipSilenceEnabled: Boolean = false,
   onSkipSilenceEnabledChange: (Boolean) -> Unit = {},
@@ -93,21 +91,6 @@ fun AudioTracksSheet(
     },
     footer = {
       Column {
-        if (alternateTracks.isNotEmpty()) {
-          Text(
-            text = "Other audio languages",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(vertical = 4.dp),
-          )
-          for (track in alternateTracks) {
-            AlternateAudioRow(
-              track = track,
-              onClick = { onSelectAlternate(track) },
-            )
-          }
-        }
         androidx.compose.material3.Surface(
         modifier = Modifier
           .fillMaxWidth()
@@ -650,48 +633,6 @@ fun AudioTrackRow(
         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
         color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
       )
-    }
-  }
-}
-
-/**
- * A selectable alternate audio language that has NOT been attached to mpv yet.
- * Picking it attaches the stream on demand.
- */
-@Composable
-fun AlternateAudioRow(
-  track: xyz.mpv.rex.domain.ytdl.model.AudioTrack,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier,
-) {
-  androidx.compose.material3.Surface(
-    modifier = modifier
-      .fillMaxWidth()
-      .padding(vertical = 2.dp),
-    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    onClick = onClick,
-  ) {
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 14.dp, vertical = 10.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      Icon(
-        Icons.Default.Add,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-      )
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = track.label ?: track.lang ?: "Audio",
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.Medium,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-      }
     }
   }
 }

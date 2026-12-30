@@ -309,9 +309,7 @@ fun ControlsTab(
   // Data needed for visibility checks
   val chapters by viewModel.chapters.collectAsState(persistentListOf())
   val playlist by viewModel.playlistManager.playlist.collectAsState(emptyList())
-  val availableVideoQualities by viewModel.availableVideoQualities.collectAsState()
   val hasPlaylistSupport = playlist.size > 1
-  val hasMultipleQualities = availableVideoQualities.size > 1
 
   // 1. Determine what's on screen (to hide from sheet). Reads the layout tree directly, so groups
   // placed through the in-player editor are honoured even before the CSV mirrors are refreshed.
@@ -325,7 +323,6 @@ fun ControlsTab(
       portraitBottomControlsPref,
       chapters,
       hasPlaylistSupport,
-      hasMultipleQualities,
   ) {
       val layout = appearancePreferences.playerLayout()
       val visible = mutableSetOf<PlayerButton>()
@@ -340,7 +337,7 @@ fun ControlsTab(
                   PlayerButton.BOOKMARKS_CHAPTERS -> true
                   PlayerButton.SHUFFLE, PlayerButton.PLAYLIST -> hasPlaylistSupport
                   PlayerButton.CURRENT_CHAPTER -> false
-                  PlayerButton.VIDEO_QUALITY -> hasMultipleQualities
+                  PlayerButton.VIDEO_QUALITY -> false
                   PlayerButton.NONE -> false
                   else -> true
               }
@@ -358,7 +355,7 @@ fun ControlsTab(
                   PlayerButton.BOOKMARKS_CHAPTERS -> true
                   PlayerButton.SHUFFLE, PlayerButton.PLAYLIST -> hasPlaylistSupport
                   PlayerButton.CURRENT_CHAPTER -> true
-                  PlayerButton.VIDEO_QUALITY -> hasMultipleQualities
+                  PlayerButton.VIDEO_QUALITY -> false
                   PlayerButton.NONE -> false
                   else -> true
               }
@@ -373,7 +370,7 @@ fun ControlsTab(
   }
 
   // 2. Calculate the dynamic list of buttons for the sheet
-  val buttons = remember(moreSheetControlsPref, moreSheetControlsHiddenPref, moreSheetExplicitOnly, visibleOnScreen, chapters, hasPlaylistSupport, hasMultipleQualities) {
+  val buttons = remember(moreSheetControlsPref, moreSheetControlsHiddenPref, moreSheetExplicitOnly, visibleOnScreen, chapters, hasPlaylistSupport) {
       // Start with buttons the user explicitly wants in the More Sheet (respect order)
       val userOrderedMoreButtons = appearancePreferences.parseButtons(moreSheetControlsPref, mutableSetOf())
 
@@ -402,7 +399,7 @@ fun ControlsTab(
               PlayerButton.BOOKMARKS_CHAPTERS -> true
               PlayerButton.CURRENT_CHAPTER -> true
               PlayerButton.AB_LOOP -> true // Always show in more sheet if missing from UI
-              PlayerButton.VIDEO_QUALITY -> hasMultipleQualities
+              PlayerButton.VIDEO_QUALITY -> false
               else -> true
           }
       }
